@@ -15,7 +15,7 @@ const VideoUploadForm = () => {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState({ video: 0, thumbnail: 0 });
   const navigate = useNavigate();
-  const { logout, setStatus, user } = React.useContext(AuthContext);
+  const { logout, setStatus, idToken } = React.useContext(AuthContext);
 
   const { getRootProps: getVideoRootProps, getInputProps: getVideoInputProps } = useDropzone({
     accept: 'video/*',
@@ -34,29 +34,42 @@ const VideoUploadForm = () => {
   /**
    * Get presigned URL from backend Lambda function
    */
-  const getPresignedUrl = async (fileName, fileType, uploadType) => {
-    try {
-      const response = await axios.post(
-        `${process.env.REACT_APP_API_GATEWAY}/videos/presigned-url`,
-        {
-          fileName,
-          fileType,
-          uploadType, // 'video' or 'thumbnail'
+const getPresignedUrl = async (fileName, fileType, uploadType) => {
+  try {
+    console.log('📤 Requesting presigned URL for:', { fileName, fileType, uploadType });
+    
+    const response = await axios.post(
+      `${process.env.REACT_APP_API_GATEWAY}/videos/presigned-url`,
+      { fileName, fileType, uploadType },
+      {
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
         },
-        {
-          headers: {
-            Authorization: user?.idToken, // Cognito JWT token
-            'Content-Type': 'application/json',
-          },
-        }
-      );
+      }
+    );
 
-      return response.data;
-    } catch (error) {
-      console.error('Error getting presigned URL:', error);
-      throw error;
+    console.log('📥 Presigned URL response:', response.data);
+    
+    // API Gateway wraps Lambda response in a body field
+    const data = response.data.body 
+      ? JSON.parse(response.data.body)  // ← NEW: Parse the body string
+      : response.data;
+    
+    console.log('📋 Parsed data:', data);
+    
+    if (!data.uploadURL) {
+      console.error('❌ Missing uploadURL in response:', data);
+      throw new Error('Server did not return upload URL');
     }
-  };
+
+    return data;
+  } catch (error) {
+    console.error('❌ Error getting presigned URL:', error);
+    console.error('Error details:', error.response?.data);
+    throw error;
+  }
+};
 
   /**
    * Upload file directly to S3 using presigned URL
